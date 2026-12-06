@@ -11,7 +11,7 @@ A [Cloudinary](https://cloudinary.com/) file provider for [Medusa](https://medus
 
 | Medusa | Package |
 |---|---|
-| 2.4.0 – 2.23.x (tested against 2.4.0 and 2.23.2) | 2.x |
+| 2.23.2 and later 2.x releases (tested against 2.23.2) | 2.x |
 | 2.4.0 only | 1.x |
 
 Node.js 20 or later.
@@ -90,7 +90,7 @@ The API key needs permission to create and delete assets. A read-only key is acc
 
 ## Upgrading from 1.x
 
-- Peer dependencies now accept any Medusa 2.x release from 2.4.0, instead of exactly 2.4.0.
+- Requires Medusa 2.23.2 or later. The only peer dependency is `@medusajs/framework` `^2.23.2`, instead of a dozen packages pinned to exactly 2.4.0. Upgrade Medusa first if you are on an older 2.x release.
 - Files uploaded without `access: "public"` are now private. In 1.x every file was public, whatever Medusa asked for.
 - New keys include the resource and delivery type. Existing 1.x keys keep working.
 - The no-op `/admin/plugin` and `/store/plugin` routes from the plugin template are gone.

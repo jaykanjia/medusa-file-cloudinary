@@ -2,7 +2,7 @@
 
 ## 2.0.0
 
-Compatible with Medusa 2.4.0 through 2.23.x; tested against both ends of that range.
+Requires Medusa 2.23.2 or later; tested against 2.23.2.
 
 ### Fixed
 
@@ -25,7 +25,7 @@ Compatible with Medusa 2.4.0 through 2.23.x; tested against both ends of that ra
 
 ### Changed
 
-- Peer dependency is `@medusajs/framework` `^2.4.0` instead of a dozen packages pinned to exactly 2.4.0.
+- Requires Medusa 2.23.2+. Peer dependency is `@medusajs/framework` `^2.23.2` instead of a dozen packages pinned to exactly 2.4.0.
 - Removed the plugin template's no-op `/admin/plugin` and `/store/plugin` routes and the `uuid` dependency.
 
 ## 1.1.0

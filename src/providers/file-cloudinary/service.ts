@@ -43,9 +43,9 @@ const DEFAULT_DOWNLOAD_URL_TTL = 3600;
 const KEY_PATTERN = /^(image|video|raw)\/(upload|authenticated)\/(.+)$/;
 
 /**
- * Upload content arrives as base64 in current Medusa versions and as a binary
- * (latin1) string in older ones, such as 2.4. Detect base64 by round-tripping;
- * text types fall back to UTF-8 and everything else to binary.
+ * Medusa's upload routes send base64, but other code calling the File Module can pass
+ * a binary (latin1) or UTF-8 string, which Medusa's own S3 provider also accepts.
+ * Detect base64 by round-tripping; text types fall back to UTF-8, everything else to binary.
  */
 export function decodeFileContent(content: string, mimeType?: string): Buffer {
 	const decoded = Buffer.from(content, "base64");

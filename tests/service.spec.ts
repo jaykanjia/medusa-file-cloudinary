@@ -42,11 +42,11 @@ function mockUploadStream(response: Record<string, unknown> = {}) {
 }
 
 describe("helpers", () => {
-	it("decodes base64 content (Medusa 2.5+)", () => {
+	it("decodes base64 content, as Medusa's upload routes send", () => {
 		expect(decodeFileContent(png.toString("base64"), "image/png")).toEqual(png);
 	});
 
-	it("decodes binary-string content (Medusa 2.4) without corrupting bytes over 127", () => {
+	it("decodes binary-string content from other callers without corrupting bytes over 127", () => {
 		expect(decodeFileContent(png.toString("binary"), "image/png")).toEqual(png);
 	});
 

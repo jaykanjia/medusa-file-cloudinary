@@ -1,7 +1,7 @@
 {
 	"name": "@jaykanjia/medusa-file-cloudinary",
 	"version": "2.0.0",
-	"description": "Cloudinary file provider for Medusa v2: public and private files, streamed uploads, and bulk deletes.",
+	"description": "Cloudinary file provider for Medusa 2.23+: public and private files, streamed uploads, bulk deletes and product import.",
 	"keywords": [
 		"medusa",
 		"plugin",
@@ -68,7 +68,7 @@
 		"vitest": "^3.2.4"
 	},
 	"peerDependencies": {
-		"@medusajs/framework": "^2.4.0"
+		"@medusajs/framework": "^2.23.2"
 	},
 	"engines": {
 		"node": ">=20"
