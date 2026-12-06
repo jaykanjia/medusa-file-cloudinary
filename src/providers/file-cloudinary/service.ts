@@ -212,6 +212,20 @@ class CloudinaryFileProviderService extends AbstractFileProviderService {
 		);
 	}
 
+	/**
+	 * Cloudinary has no URL a browser can PUT a file to. Returning Medusa's own upload route
+	 * (as Medusa's local provider does) makes the admin post the file to the server instead,
+	 * which then calls `upload`. The admin's product import depends on this method existing.
+	 */
+	async getPresignedUploadUrl(
+		fileData: FileTypes.ProviderGetPresignedUploadUrlDTO
+	): Promise<FileTypes.ProviderFileResultDTO> {
+		if (!fileData?.filename) {
+			throw new MedusaError(MedusaError.Types.INVALID_DATA, "No filename provided");
+		}
+		return { url: "/admin/uploads", key: fileData.filename };
+	}
+
 	async getPresignedDownloadUrl(fileData: FileTypes.ProviderGetFileDTO): Promise<string> {
 		return this.downloadUrl(parseFileKey(fileData.fileKey, this.options_.folderName));
 	}

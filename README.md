@@ -4,7 +4,7 @@ A [Cloudinary](https://cloudinary.com/) file provider for [Medusa](https://medus
 
 - Public files are served from Cloudinary's CDN; private files use Cloudinary's authenticated delivery type and are only reachable through expiring signed URLs.
 - Images, video, audio and other files are each stored as the right Cloudinary resource type, so they can be read and deleted again.
-- Supports streamed uploads (used by Medusa's exports) and bulk deletes.
+- Supports streamed uploads (used by Medusa's exports), bulk deletes and the admin's product CSV import.
 - Optional deduplication: identical files can share one asset.
 
 ## Compatibility
@@ -85,7 +85,7 @@ The API key needs permission to create and delete assets. A read-only key is acc
 
 ## Limitations
 
-- **No presigned uploads.** Medusa's optional `getPresignedUploadUrl` expects a URL the browser can `PUT` a file to. Cloudinary's direct uploads use signed form parameters instead, so the method is not implemented and uploads go through your Medusa server.
+- **No direct browser uploads.** Medusa's `getPresignedUploadUrl` expects a URL the browser can `PUT` a file to, and Cloudinary has none. Like Medusa's local provider, this one returns Medusa's own `/admin/uploads` route instead, so the admin (for example, product CSV import) posts the file to your Medusa server, which uploads it.
 - **No transformations.** The provider stores and returns original files. Use Cloudinary URL transformations in your storefront for resizing and format conversion.
 
 ## Upgrading from 1.x

@@ -192,6 +192,13 @@ describe("CloudinaryFileProviderService", () => {
 		expect(privateUrl.searchParams.get("signature")).toBeTruthy();
 	});
 
+	it("points presigned uploads at Medusa's own upload route, so the admin product import works", async () => {
+		await expect(service.getPresignedUploadUrl({ filename: "products.csv", mimeType: "text/csv" })).resolves.toEqual({
+			url: "/admin/uploads",
+			key: "products.csv",
+		});
+	});
+
 	it("reads files and fails clearly when Cloudinary has no file", async () => {
 		vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(png, { status: 200 })));
 		expect(await service.getAsBuffer({ fileKey: "image/upload/medusa/abc_photo.png" })).toEqual(png);

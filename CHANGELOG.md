@@ -18,6 +18,7 @@ Compatible with Medusa 2.4.0 through 2.23.x; tested against both ends of that ra
 ### Added
 
 - `getUploadStream`, used by Medusa's streamed exports.
+- `getPresignedUploadUrl`, which the admin's product CSV import calls first; it routes the upload through Medusa's own upload endpoint, as the local provider does. Without it, product imports failed.
 - `downloadUrlTtl` option for private download URLs.
 - `deduplicate` option: content-hash public IDs, so repeated uploads of one file reuse one asset.
 - Unit tests and a LICENSE file.
