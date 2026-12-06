@@ -1,7 +1,7 @@
 {
 	"name": "@jaykanjia/medusa-file-cloudinary",
-	"version": "1.1.0",
-	"description": "A Medusa plugin to use Cloudinary as a file storage provider. Seamlessly upload, retrieve, and manage media files in your Medusa store using Cloudinary.",
+	"version": "2.0.0",
+	"description": "Cloudinary file provider for Medusa v2: public and private files, streamed uploads, and bulk deletes.",
 	"keywords": [
 		"medusa",
 		"plugin",
@@ -33,71 +33,42 @@
 		"url": "git+https://github.com/jaykanjia/medusa-file-cloudinary.git"
 	},
 	"license": "MIT",
-	"author": "Medusa (https://medusajs.com)",
+	"author": "Jaykumar Kanjia (https://www.jaykanjia.in)",
 	"type": "commonjs",
 	"exports": {
 		"./package.json": "./package.json",
-		"./workflows": "./.medusa/server/src/workflows/index.js",
-		"./.medusa/server/src/modules/*": "./.medusa/server/src/modules/*/index.js",
-		"./modules/*": "./.medusa/server/src/modules/*/index.js",
 		"./providers/*": "./.medusa/server/src/providers/*/index.js",
 		"./*": "./.medusa/server/src/*.js"
 	},
 	"main": "index.js",
 	"files": [
-		".medusa/server"
+		".medusa/server",
+		"README.md",
+		"LICENSE",
+		"CHANGELOG.md"
 	],
 	"scripts": {
 		"build": "medusa plugin:build",
 		"dev": "medusa plugin:develop",
-		"prepublishOnly": "medusa plugin:build"
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"prepublishOnly": "yarn typecheck && yarn test && medusa plugin:build"
 	},
 	"dependencies": {
-		"cloudinary": "^2.6.1",
-		"uuid": "^11.1.0"
+		"cloudinary": "^2.6.1"
 	},
 	"devDependencies": {
-		"@medusajs/admin-sdk": "2.4.0",
-		"@medusajs/cli": "2.4.0",
-		"@medusajs/framework": "2.4.0",
-		"@medusajs/icons": "2.4.0",
-		"@medusajs/medusa": "2.4.0",
-		"@medusajs/test-utils": "2.4.0",
-		"@medusajs/ui": "4.0.4",
-		"@mikro-orm/cli": "6.4.3",
-		"@mikro-orm/core": "6.4.3",
-		"@mikro-orm/knex": "6.4.3",
-		"@mikro-orm/migrations": "6.4.3",
-		"@mikro-orm/postgresql": "6.4.3",
-		"@swc/core": "1.5.7",
+		"@medusajs/cli": "2.23.2",
+		"@medusajs/framework": "2.23.2",
+		"@medusajs/medusa": "2.23.2",
+		"@swc/core": "^1.7.28",
 		"@types/node": "^20.0.0",
-		"@types/react": "^18.3.2",
-		"@types/react-dom": "^18.2.25",
-		"awilix": "^8.0.1",
-		"pg": "^8.13.0",
-		"prop-types": "^15.8.1",
-		"react": "^18.2.0",
-		"react-dom": "^18.2.0",
 		"ts-node": "^10.9.2",
 		"typescript": "^5.6.2",
-		"vite": "^5.2.11",
-		"yalc": "^1.0.0-pre.53"
+		"vitest": "^3.2.4"
 	},
 	"peerDependencies": {
-		"@medusajs/admin-sdk": "2.4.0",
-		"@medusajs/cli": "2.4.0",
-		"@medusajs/framework": "2.4.0",
-		"@medusajs/icons": "2.4.0",
-		"@medusajs/medusa": "2.4.0",
-		"@medusajs/test-utils": "2.4.0",
-		"@medusajs/ui": "4.0.3",
-		"@mikro-orm/cli": "6.4.3",
-		"@mikro-orm/core": "6.4.3",
-		"@mikro-orm/knex": "6.4.3",
-		"@mikro-orm/migrations": "6.4.3",
-		"@mikro-orm/postgresql": "6.4.3",
-		"awilix": "^8.0.1",
-		"pg": "^8.13.0"
+		"@medusajs/framework": "^2.4.0"
 	},
 	"engines": {
 		"node": ">=20"

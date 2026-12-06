@@ -1,105 +1,111 @@
-<p align="center">
-  <a href="https://www.medusajs.com">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://user-images.githubusercontent.com/59018053/229103275-b5e482bb-4601-46e6-8142-244f531cebdb.svg">
-    <source media="(prefers-color-scheme: light)" srcset="https://user-images.githubusercontent.com/59018053/229103726-e5b529a3-9b3f-4970-8a1f-c6af37f087bf.svg">
-    <img alt="Medusa logo" src="https://user-images.githubusercontent.com/59018053/229103726-e5b529a3-9b3f-4970-8a1f-c6af37f087bf.svg">
-    </picture>
-  </a>
-</p>
-<h1 align="center">
-  Medusa File Cloudinary Plugin
-</h1>
+# @jaykanjia/medusa-file-cloudinary
+
+A [Cloudinary](https://cloudinary.com/) file provider for [Medusa](https://medusajs.com) v2. Product images, exports and anything else Medusa's File Module stores go to Cloudinary and are served from its CDN.
+
+- Public files are served from Cloudinary's CDN; private files use Cloudinary's authenticated delivery type and are only reachable through expiring signed URLs.
+- Images, video, audio and other files are each stored as the right Cloudinary resource type, so they can be read and deleted again.
+- Supports streamed uploads (used by Medusa's exports) and bulk deletes.
+- Optional deduplication: identical files can share one asset.
 
 ## Compatibility
 
-This starter is compatible with versions >= 2.4.0 of `@medusajs/medusa`.
+| Medusa | Package |
+|---|---|
+| 2.4.0 – 2.23.x (tested against 2.4.0 and 2.23.2) | 2.x |
+| 2.4.0 only | 1.x |
 
----
+Node.js 20 or later.
 
-## Medusa File Cloudinary Plugin
-
-Easily integrate [Cloudinary](https://cloudinary.com/) as a file storage provider in your Medusa store.  
-This plugin enables seamless upload, retrieval, and management of images and other media files using Cloudinary's robust cloud infrastructure, directly from your Medusa backend.
-
-### Installation
-
-Install the plugin in your Medusa project:
+## Installation
 
 ```bash
-yarn add @jaykanjia/medusa-file-cloudinary
-# or
 npm install @jaykanjia/medusa-file-cloudinary
+# or
+yarn add @jaykanjia/medusa-file-cloudinary
 ```
 
----
+## Configuration
 
-### Configuration
-
-#### Step 1: Update Medusa Configuration
-
-Modify your `medusa-config.ts` (usually found in your Medusa project's root or under `medusa-store-final/medusa-config.ts`) to register the plugin as a file provider:
+Register the provider with Medusa's File Module in `medusa-config.ts`. A project uses one file provider at a time.
 
 ```ts
-{
-  resolve: "@medusajs/medusa/file",
-  options: {
-    providers: [
-      {
-        resolve: "@jaykanjia/medusa-file-cloudinary/providers/file-cloudinary",
-        id: "cloudinary",
-        options: {
-          apiKey: process.env.CLOUDINARY_API_KEY,
-          apiSecret: process.env.CLOUDINARY_API_SECRET,
-          cloudName: process.env.CLOUDINARY_CLOUD_NAME,
-          folderName: "medusa", // optional, defaults to root
-          secure: true,         // optional, defaults to true
-        },
+import { defineConfig, Modules } from "@medusajs/framework/utils";
+
+export default defineConfig({
+  // ...
+  modules: [
+    {
+      resolve: "@medusajs/medusa/file",
+      options: {
+        providers: [
+          {
+            resolve: "@jaykanjia/medusa-file-cloudinary/providers/file-cloudinary",
+            id: "cloudinary",
+            options: {
+              apiKey: process.env.CLOUDINARY_API_KEY,
+              apiSecret: process.env.CLOUDINARY_API_SECRET,
+              cloudName: process.env.CLOUDINARY_CLOUD_NAME,
+              folderName: "medusa",
+            },
+          },
+        ],
       },
-    ],
-  },
-},
+    },
+  ],
+});
 ```
-
----
-
-#### Step 2: Set Environment Variables
-
-Add the following environment variables to your `.env` file:
 
 ```env
-CLOUDINARY_API_KEY=your_cloudinary_api_key
-CLOUDINARY_API_SECRET=your_cloudinary_api_secret
-CLOUDINARY_CLOUD_NAME=your_cloudinary_cloud_name
+CLOUDINARY_API_KEY=...
+CLOUDINARY_API_SECRET=...
+CLOUDINARY_CLOUD_NAME=...
 ```
 
-You can find these credentials in your Cloudinary dashboard.
+The API key needs permission to create and delete assets. A read-only key is accepted at startup but every upload fails with `missing permissions (actions=["create"])`.
 
----
+### Options
 
-## Getting Started
+| Option | Default | Description |
+|---|---|---|
+| `apiKey`, `apiSecret`, `cloudName` | required | Cloudinary credentials, from the Cloudinary console. |
+| `folderName` | none | Folder that every upload goes into. |
+| `secure` | `true` | Serve files over HTTPS. |
+| `downloadUrlTtl` | `3600` | How long a download URL for a private file stays valid, in seconds. |
+| `deduplicate` | `false` | Name files after a hash of their content, so uploading the same file twice reuses one asset. See the note below. |
 
-Visit the [Quickstart Guide](https://docs.medusajs.com/learn/installation) to set up a server.
+## How files are stored
 
-Visit the [Plugins documentation](https://docs.medusajs.com/learn/fundamentals/plugins) to learn more about plugins and how to create them.
+**Access.** Medusa passes each file's access level. `public` files use Cloudinary's `upload` delivery type and their URL works directly. Anything else, including a missing access level (which Medusa treats as private), uses the `authenticated` type: the stored URL does not work on its own, and `getPresignedDownloadUrl` returns a signed URL that expires after `downloadUrlTtl` seconds.
 
-Visit the [Docs](https://docs.medusajs.com/learn/installation#get-started) to learn more about our system requirements.
+**File keys.** The key Medusa stores is `<resource type>/<delivery type>/<public id>`, plus the format for images and video, for example `image/upload/medusa/3f2…_shoe.jpg` or `raw/authenticated/medusa/9a1…_products.csv`. Keys written by 1.x are still read: they are treated as public images in `folderName`.
 
-## What is Medusa
+**Deduplication.** With `deduplicate: true`, a file's public ID comes from a hash of its content, so a retried or repeated upload of the same file lands on the existing asset instead of creating another. Identical files then share one asset: deleting it for one product deletes it for every product that uses it. Streamed uploads are never deduplicated, because their content is not known up front.
 
-Medusa is a set of commerce modules and tools that allow you to build rich, reliable, and performant commerce applications without reinventing core commerce logic. The modules can be customized and used to build advanced ecommerce stores, marketplaces, or any product that needs foundational commerce primitives. All modules are open-source and freely available on npm.
+**Deletes.** A file that is already gone is not an error. Other failures are logged rather than thrown, as in Medusa's S3 provider, so a Cloudinary outage never blocks deleting a product.
 
-Learn more about [Medusa's architecture](https://docs.medusajs.com/learn/introduction/architecture) and [commerce modules](https://docs.medusajs.com/learn/fundamentals/modules/commerce-modules) in the Docs.
+## Limitations
 
-## Community & Contributions
+- **No presigned uploads.** Medusa's optional `getPresignedUploadUrl` expects a URL the browser can `PUT` a file to. Cloudinary's direct uploads use signed form parameters instead, so the method is not implemented and uploads go through your Medusa server.
+- **No transformations.** The provider stores and returns original files. Use Cloudinary URL transformations in your storefront for resizing and format conversion.
 
-The community and core team are available in [GitHub Discussions](https://github.com/medusajs/medusa/discussions), where you can ask for support, discuss roadmap, and share ideas.
+## Upgrading from 1.x
 
-Join our [Discord server](https://discord.com/invite/medusajs) to meet other community members.
+- Peer dependencies now accept any Medusa 2.x release from 2.4.0, instead of exactly 2.4.0.
+- Files uploaded without `access: "public"` are now private. In 1.x every file was public, whatever Medusa asked for.
+- New keys include the resource and delivery type. Existing 1.x keys keep working.
+- The no-op `/admin/plugin` and `/store/plugin` routes from the plugin template are gone.
 
-## Other channels
+See [CHANGELOG.md](CHANGELOG.md) for the full list.
 
-- [GitHub Issues](https://github.com/medusajs/medusa/issues)
-- [Twitter](https://twitter.com/medusajs)
-- [LinkedIn](https://www.linkedin.com/company/medusajs)
-- [Medusa Blog](https://medusajs.com/blog/)
+## Development
+
+```bash
+yarn install
+yarn test        # unit tests (Vitest), Cloudinary calls mocked
+yarn typecheck
+yarn build       # medusa plugin:build
+```
+
+## License
+
+MIT

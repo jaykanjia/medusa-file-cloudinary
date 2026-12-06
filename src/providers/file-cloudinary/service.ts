@@ -1,35 +1,125 @@
-import {
-	AbstractFileProviderService,
-	MedusaError,
-} from "@medusajs/framework/utils";
-import {
-	Logger,
-	ProviderDeleteFileDTO,
-	ProviderFileResultDTO,
-	ProviderUploadFileDTO,
-} from "@medusajs/framework/types";
+import { createHash, randomUUID } from "crypto";
+import { PassThrough, Readable } from "stream";
+import { AbstractFileProviderService, MedusaError } from "@medusajs/framework/utils";
+import type { FileTypes, Logger } from "@medusajs/framework/types";
 import { v2 as cloudinary } from "cloudinary";
-import { Readable } from "stream";
-import { v4 as uuidv4 } from "uuid";
+import type { UploadApiOptions, UploadApiResponse } from "cloudinary";
 
 type InjectedDependencies = {
 	logger: Logger;
 };
 
-type Options = {
+export type CloudinaryFileProviderOptions = {
 	apiKey: string;
 	apiSecret: string;
 	cloudName: string;
-	secure?: boolean;
+	/** Folder that every upload goes into. Defaults to the root of the media library. */
 	folderName?: string;
+	/** Serve files over HTTPS. Defaults to true. */
+	secure?: boolean;
+	/** How long a download URL for a private file stays valid, in seconds. Defaults to 3600. */
+	downloadUrlTtl?: number;
+	/**
+	 * Name files after a hash of their content, so uploading the same file twice reuses one
+	 * asset instead of creating a second. Identical files then share that asset, and deleting
+	 * one deletes it for every record that uses it. Defaults to false.
+	 */
+	deduplicate?: boolean;
 };
 
+export type ResourceType = "image" | "video" | "raw";
+export type DeliveryType = "upload" | "authenticated";
+
+/** Where a file lives in Cloudinary. Encoded into the file key Medusa stores. */
+export type CloudinaryLocation = {
+	resourceType: ResourceType;
+	deliveryType: DeliveryType;
+	publicId: string;
+	/** Image and video format, e.g. `jpg`. Raw files keep their extension in the public ID instead. */
+	format?: string;
+};
+
+const DEFAULT_DOWNLOAD_URL_TTL = 3600;
+const KEY_PATTERN = /^(image|video|raw)\/(upload|authenticated)\/(.+)$/;
+
+/**
+ * Upload content arrives as base64 in current Medusa versions and as a binary
+ * (latin1) string in older ones, such as 2.4. Detect base64 by round-tripping;
+ * text types fall back to UTF-8 and everything else to binary.
+ */
+export function decodeFileContent(content: string, mimeType?: string): Buffer {
+	const decoded = Buffer.from(content, "base64");
+	if (content.length > 0 && decoded.toString("base64") === content) {
+		return decoded;
+	}
+	const isText =
+		mimeType?.startsWith("text/") ||
+		mimeType?.includes("csv") ||
+		mimeType?.includes("json") ||
+		mimeType?.includes("xml");
+	return Buffer.from(content, isText ? "utf8" : "binary");
+}
+
+/** Cloudinary keeps images, video (and audio) and everything else in separate namespaces. */
+export function resourceTypeFor(mimeType?: string): ResourceType {
+	if (mimeType?.startsWith("image/")) return "image";
+	if (mimeType?.startsWith("video/") || mimeType?.startsWith("audio/")) return "video";
+	return "raw";
+}
+
+/** Lowercase, URL-safe name without its directory or extension. */
+export function cleanFilename(filename: string): string {
+	const base = filename.split(/[\\/]/).pop() ?? filename;
+	return base
+		.replace(/\.[^/.]+$/, "")
+		.replace(/[^a-zA-Z0-9.\-_]/g, "_")
+		.replace(/_+/g, "_")
+		.replace(/^_+|_+$/g, "")
+		.toLowerCase();
+}
+
+export function formatFileKey(location: CloudinaryLocation): string {
+	const format = location.resourceType !== "raw" && location.format ? `.${location.format}` : "";
+	return `${location.resourceType}/${location.deliveryType}/${location.publicId}${format}`;
+}
+
+/** The format Cloudinary will report for a filename: its extension, with `jpeg` as `jpg`. */
+export function formatFromFilename(filename: string): string | undefined {
+	const extension = /\.([^/.]+)$/.exec(filename)?.[1]?.toLowerCase();
+	return extension === "jpeg" ? "jpg" : extension;
+}
+
+/**
+ * Reads a file key back into a Cloudinary location. Keys written by 1.x of this
+ * package carry no resource or delivery type: they were public images, and 1.1
+ * stripped the folder name but left its slash (`/uuid_name`).
+ */
+export function parseFileKey(fileKey: string, folderName?: string): CloudinaryLocation {
+	const match = KEY_PATTERN.exec(fileKey);
+	if (match) {
+		const resourceType = match[1] as ResourceType;
+		const rest = match[3];
+		const format = resourceType === "raw" ? undefined : /\.([^/.]+)$/.exec(rest)?.[1];
+		return {
+			resourceType,
+			deliveryType: match[2] as DeliveryType,
+			publicId: format ? rest.slice(0, -(format.length + 1)) : rest,
+			format,
+		};
+	}
+	const legacy = fileKey.replace(/\.[^/.]+$/, "");
+	const publicId =
+		folderName && legacy.startsWith("/") ? `${folderName}${legacy}` : legacy.replace(/^\/+/, "");
+	return { resourceType: "image", deliveryType: "upload", publicId };
+}
+
 class CloudinaryFileProviderService extends AbstractFileProviderService {
-	protected logger_: Logger;
-	protected options_: Options;
 	static identifier = "cloudinary";
 
-	constructor({ logger }: InjectedDependencies, options: Options) {
+	protected logger_: Logger;
+	protected options_: CloudinaryFileProviderOptions;
+
+	constructor({ logger }: InjectedDependencies, options: CloudinaryFileProviderOptions) {
 		super();
 		this.logger_ = logger;
 		this.options_ = options;
@@ -42,7 +132,7 @@ class CloudinaryFileProviderService extends AbstractFileProviderService {
 		});
 	}
 
-	static validateOptions(options: Options) {
+	static validateOptions(options: Record<string, unknown>) {
 		if (!options.apiKey || !options.apiSecret || !options.cloudName) {
 			throw new MedusaError(
 				MedusaError.Types.INVALID_DATA,
@@ -51,85 +141,170 @@ class CloudinaryFileProviderService extends AbstractFileProviderService {
 		}
 	}
 
-	async upload(file: ProviderUploadFileDTO): Promise<ProviderFileResultDTO> {
-		const publicId = this.generatePublicId(file.filename);
+	async upload(file: FileTypes.ProviderUploadFileDTO): Promise<FileTypes.ProviderFileResultDTO> {
+		if (!file?.filename) {
+			throw new MedusaError(MedusaError.Types.INVALID_DATA, "No filename provided");
+		}
+		const content = decodeFileContent(file.content, file.mimeType);
+		const location = this.locationFor(file.filename, file.mimeType, file.access, content);
 
-		console.log({ publicId });
-
-		// Convert binary-encoded string to Buffer
-		const buffer = Buffer.from(file.content, "binary");
-
-		return new Promise((resolve, reject) => {
-			const uploadStream = cloudinary.uploader.upload_stream(
-				{
-					resource_type: "auto",
-					public_id: publicId,
-					folder: this.options_?.folderName || undefined,
-				},
-				(error, result) => {
-					console.log({ result });
-
-					if (error) return reject(error);
-					if (!result)
-						return reject(
-							new Error("No result returned from Cloudinary upload.")
-						);
-					resolve({
-						url: result.secure_url,
-						key: result.public_id.replace(this.options_?.folderName || "", ""),
-					});
-				}
+		const result = await new Promise<UploadApiResponse>((resolve, reject) => {
+			const stream = cloudinary.uploader.upload_stream(this.uploadOptions(location), (error, response) =>
+				error || !response
+					? reject(error ?? new Error("Cloudinary returned no upload result"))
+					: resolve(response)
 			);
-
-			Readable.from(buffer).pipe(uploadStream);
+			Readable.from(content).pipe(stream);
 		});
+
+		this.logger_.debug(`cloudinary: uploaded ${result.public_id}`);
+		const stored = { ...location, format: result.format || location.format };
+		return { url: this.publicUrl(stored, result.secure_url), key: formatFileKey(stored) };
 	}
 
-	async delete(file: ProviderDeleteFileDTO): Promise<void> {
-		const publicId =
-			(this.options_?.folderName ? `${this.options_?.folderName}/` : "") +
-			file.fileKey.replace(/\.[^/.]+$/, "");
+	async getUploadStream(fileData: FileTypes.ProviderUploadStreamDTO) {
+		if (!fileData?.filename) {
+			throw new MedusaError(MedusaError.Types.INVALID_DATA, "No filename provided");
+		}
+		// Content is not known up front, so a streamed upload is never deduplicated.
+		const location = this.locationFor(fileData.filename, fileData.mimeType, fileData.access);
+		const fileKey = formatFileKey(location);
+		const url = this.publicUrl(location);
+		const writeStream = new PassThrough();
 
-		console.log({ publicId });
+		const promise = new Promise<FileTypes.ProviderFileResultDTO>((resolve, reject) => {
+			const upload = cloudinary.uploader.upload_stream(this.uploadOptions(location), (error, response) =>
+				error || !response
+					? reject(error ?? new Error("Cloudinary returned no upload result"))
+					: resolve({
+							url: this.publicUrl(location, response.secure_url),
+							key: formatFileKey({ ...location, format: response.format || location.format }),
+						})
+			);
+			writeStream.pipe(upload);
+		});
 
-		await cloudinary.uploader
-			.destroy(publicId)
-			.then((result) => console.log(result));
-
-		return;
+		return { writeStream, promise, url, fileKey };
 	}
 
-	async getAsBuffer(file: { fileKey: string }): Promise<Buffer> {
-		const url = cloudinary.url(file.fileKey, { secure: true });
-		const response = await fetch(url);
+	async delete(
+		files: FileTypes.ProviderDeleteFileDTO | FileTypes.ProviderDeleteFileDTO[]
+	): Promise<void> {
+		const list = Array.isArray(files) ? files : [files];
+		await Promise.all(
+			list.map(async ({ fileKey }) => {
+				const location = parseFileKey(fileKey, this.options_.folderName);
+				try {
+					const result = await cloudinary.uploader.destroy(location.publicId, {
+						resource_type: location.resourceType,
+						type: location.deliveryType,
+						invalidate: true,
+					});
+					if (result?.result !== "ok" && result?.result !== "not found") {
+						this.logger_.warn(`cloudinary: could not delete ${fileKey}: ${result?.result}`);
+					}
+				} catch (error) {
+					// Like Medusa's S3 provider: a failed delete is logged, not thrown, so it never
+					// blocks deleting the record that owned the file.
+					this.logger_.error(`cloudinary: failed to delete ${fileKey}: ${(error as Error)?.message ?? error}`);
+				}
+			})
+		);
+	}
+
+	async getPresignedDownloadUrl(fileData: FileTypes.ProviderGetFileDTO): Promise<string> {
+		return this.downloadUrl(parseFileKey(fileData.fileKey, this.options_.folderName));
+	}
+
+	async getAsBuffer(fileData: FileTypes.ProviderGetFileDTO): Promise<Buffer> {
+		const response = await this.fetchFile(fileData.fileKey);
 		return Buffer.from(await response.arrayBuffer());
 	}
 
-	async getDownloadStream(file: { fileKey: string }): Promise<Readable> {
-		const url = cloudinary.url(file.fileKey, { secure: true });
-		const response = await fetch(url);
-		return Readable.fromWeb(response.body as any);
+	async getDownloadStream(fileData: FileTypes.ProviderGetFileDTO): Promise<Readable> {
+		const response = await this.fetchFile(fileData.fileKey);
+		return Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]);
 	}
 
-	async getPresignedDownloadUrl(file: { fileKey: string }): Promise<string> {
-		return cloudinary.url(file.fileKey, { secure: true });
+	/**
+	 * Medusa treats a missing `access` as private, as its S3 provider does. Private files use
+	 * Cloudinary's authenticated delivery type and are only reachable through signed URLs.
+	 */
+	protected locationFor(
+		filename: string,
+		mimeType: string | undefined,
+		access: string | undefined,
+		content?: Buffer
+	): CloudinaryLocation {
+		const resourceType = resourceTypeFor(mimeType);
+		const name = cleanFilename(filename) || "file";
+		const unique =
+			this.options_.deduplicate && content
+				? createHash("sha256").update(content).digest("hex").slice(0, 32)
+				: randomUUID();
+		// Raw files keep their extension in the public ID; images and video get theirs from the format.
+		const extension = resourceType === "raw" ? (/\.[^/.]+$/.exec(filename)?.[0] ?? "").toLowerCase() : "";
+		const folder = this.options_.folderName ? `${this.options_.folderName.replace(/^\/+|\/+$/g, "")}/` : "";
+		return {
+			resourceType,
+			deliveryType: access === "public" ? "upload" : "authenticated",
+			publicId: `${folder}${unique}_${name}${extension}`,
+			format: resourceType === "raw" ? undefined : formatFromFilename(filename),
+		};
 	}
 
-	// helper function
-	private cleanFilename(filename: string): string {
-		// Remove the file extension
-		const filenameWithoutExtension = filename.replace(/\.[^/.]+$/, "");
-		return filenameWithoutExtension
-			.replace(/[^a-zA-Z0-9.\-_]/g, "_")
-			.replace(/_+/g, "_")
-			.replace(/^_+|_+$/g, "")
-			.toLowerCase();
+	protected uploadOptions(location: CloudinaryLocation): UploadApiOptions {
+		return {
+			public_id: location.publicId,
+			resource_type: location.resourceType,
+			type: location.deliveryType,
+			// With deduplication on, an existing asset with this content-derived ID is reused as is.
+			overwrite: false,
+			unique_filename: false,
+		};
 	}
 
-	private generatePublicId(filename: string): string {
-		const cleaned = this.cleanFilename(filename);
-		const unique = uuidv4();
-		return `${unique}_${cleaned}`;
+	/** The URL Medusa stores. For private files it is not reachable without signing. */
+	protected publicUrl(location: CloudinaryLocation, secureUrl?: string): string {
+		if (secureUrl) return secureUrl;
+		return cloudinary.url(location.publicId, {
+			resource_type: location.resourceType,
+			type: location.deliveryType,
+			format: location.format,
+			secure: this.options_.secure ?? true,
+		});
+	}
+
+	protected downloadUrl(location: CloudinaryLocation): string {
+		if (location.deliveryType === "upload") {
+			return cloudinary.url(location.publicId, {
+				resource_type: location.resourceType,
+				format: location.format,
+				secure: this.options_.secure ?? true,
+			});
+		}
+		const ttl = this.options_.downloadUrlTtl ?? DEFAULT_DOWNLOAD_URL_TTL;
+		// private_download_url goes through Cloudinary's download API and expires, unlike a signed
+		// delivery URL. Raw files have no separate format; theirs is part of the public ID.
+		return cloudinary.utils.private_download_url(location.publicId, location.format ?? "", {
+			resource_type: location.resourceType,
+			type: location.deliveryType,
+			expires_at: Math.floor(Date.now() / 1000) + ttl,
+		});
+	}
+
+	protected async fetchFile(fileKey: string): Promise<Response> {
+		if (!fileKey) {
+			throw new MedusaError(MedusaError.Types.INVALID_DATA, "No fileKey provided");
+		}
+		const response = await fetch(this.downloadUrl(parseFileKey(fileKey, this.options_.folderName)));
+		if (!response.ok || !response.body) {
+			throw new MedusaError(
+				response.status === 404 ? MedusaError.Types.NOT_FOUND : MedusaError.Types.UNEXPECTED_STATE,
+				`Could not read ${fileKey} from Cloudinary (HTTP ${response.status})`
+			);
+		}
+		return response;
 	}
 }
 

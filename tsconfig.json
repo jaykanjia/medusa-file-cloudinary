@@ -23,14 +23,16 @@
     "swc": true
   },
   "include": [
-    "**/*",
+    "src/**/*",
     ".medusa/types/*"
   ],
   "exclude": [
-    "node_modules",
-    ".medusa/server",
+    ".cache",
     ".medusa/admin",
+    ".medusa/server",
+    "node_modules",
     "src/admin",
-    ".cache"
+    "tests",
+    "vitest.config.ts"
   ]
 }
